@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Generador de tarjetas de lista 40K</title>
+<meta name="claude:search" content="Herramienta para crear tarjetas de presentación de listas de ejército de Warhammer 40.000. Se pega la lista, se sube una imagen de fondo y se genera una tarjeta 16:9 con panel de unidades, puntos, total y colores según la disposición (Take and Hold, Purge the Foe, Priority Assets, Disruption, Reconnaissance). Exporta PNG. Parecida a un creador de infografías o carátulas de listas.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,500;1,600&display=swap">
+<style>
+:root{--bg:#09131c;--panel:#0f2230;--line:#244559;--gold:#e3b858;--txt:#e8eef3;--mut:#8fa6b5}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 Montserrat,'Segoe UI',Arial,sans-serif}
+h1{font-size:20px;margin:0 0 4px;color:var(--gold)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1500px;margin:0 auto;padding:14px;display:grid;gap:16px}
+@media(min-width:1000px){.wrap{grid-template-columns:minmax(0,1.5fr) minmax(360px,1fr);align-items:start}.stick{position:sticky;top:12px}}
+.sub{color:var(--mut);font-size:13px;margin:0 0 10px}
+canvas{width:100%;height:auto;display:block;border-radius:10px;border:1px solid var(--line);background:#050d18}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+button,.btn{background:#16384d;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:9px 14px;font:600 14px Montserrat,Arial,sans-serif;cursor:pointer}
+button.pri{background:var(--gold);color:#1b1608;border-color:var(--gold)}
+button:disabled{opacity:.45;cursor:default}
+.note{font-size:12px;color:var(--mut)}
+</style>
+<div class="wrap">
+  <section class="stick">
+    <h1>Generador de tarjetas de lista</h1>
+    <p class="sub">Pega la lista, sube una imagen y descarga la tarjeta.</p>
+    <canvas id="cv" width="1600" height="900"></canvas>
+    <div class="bar">
+      <button class="pri" id="dl">Descargar PNG</button>
+      <span class="note" id="dlnote"></span>
+    </div>
+    <div id="ov" hidden style="position:fixed;inset:0;background:rgba(3,8,14,.94);z-index:9;padding:14px;overflow:auto;text-align:center">
+      <p style="margin:0 0 10px">Mantén pulsada la imagen (o clic derecho) y elige «Guardar imagen».</p>
+      <img id="oimg" alt="Tarjeta generada" style="max-width:100%;height:auto;border-radius:8px;border:1px solid var(--line)">
+      <p><button id="ocl">Cerrar</button></p>
+    </div>
+  </section>
+
+  <section>
+    <style>
+    .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+    .card h2{font-size:14px;margin:0 0 8px;color:var(--gold);letter-spacing:.04em;text-transform:uppercase}
+    textarea,select,input[type=text],input[type=number]{width:100%;background:#081722;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px;font:500 14px Montserrat,Arial,sans-serif}
+    textarea{min-height:150px;resize:vertical;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+    label{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px}
+    .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    input[type=range]{width:100%}
+    .chips{display:flex;flex-wrap:wrap;gap:6px}
+    .chip{display:flex;align-items:center;gap:6px;padding:6px 10px;font-size:13px}
+    .chip i{width:12px;height:12px;border-radius:50%;display:inline-block}
+    .chip.on{outline:2px solid var(--gold)}
+    .rw{border-top:1px solid var(--line);padding:8px 0;display:grid;gap:6px}
+    .rw .g{display:grid;grid-template-columns:1fr 70px;gap:6px}
+    .rw .t{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+    .rw .t label{display:inline-flex;gap:4px;margin:0;align-items:center}
+    .rw .t button{padding:3px 9px}
+    </style>
+
+    <div class="card">
+      <h2>1 · Lista</h2>
+      <textarea id="list" placeholder="Pega aquí la lista exportada de la app oficial de Warhammer 40,000"></textarea>
+      <div class="bar">
+        <button class="pri" id="go">Generar desde la lista</button>
+        <button id="demo">Cargar ejemplo</button>
+      </div>
+      <p class="note">Después puedes corregir cualquier dato abajo; la tarjeta se actualiza al momento.</p>
+    </div>
+
+    <div class="card">
+      <h2>2 · Imagen</h2>
+      <input type="file" id="img" accept="image/*">
+      <label>Zoom <span id="zv"></span></label>
+      <input type="range" id="zoom" min="100" max="300" value="100">
+      <div class="row2">
+        <div><label>Posición horizontal</label><input type="range" id="ox" min="0" max="100" value="30"></div>
+        <div><label>Posición vertical</label><input type="range" id="oy" min="0" max="100" value="50"></div>
+      </div>
+      <label>Logo propio (opcional; si no, se usa el emblema por defecto)</label>
+      <input type="file" id="logo" accept="image/*">
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="showlogo" checked> Mostrar logo</label>
+    </div>
+
+    <div class="card">
+      <h2>2b · Prompt para crear la imagen con IA</h2>
+      <div class="row2">
+        <div><label>Personaje o escena central</label><input type="text" id="subject" placeholder="p. ej. Lady Malys, archon de los Drukhari"></div>
+        <div><label>Generador</label><select id="gen"><option value="mj">Midjourney</option><option value="nl">ChatGPT / Gemini / otros</option></select></div>
+      </div>
+      <label>Prompt (se actualiza con ejército y disposición)</label>
+      <textarea id="prompt" style="min-height:130px;font-family:Montserrat,Arial,sans-serif;font-size:13px"></textarea>
+      <div class="bar"><button class="pri" id="cp">Copiar prompt</button><span class="note" id="cpn"></span></div>
+    </div>
+
+    <div class="card">
+      <h2>3 · Datos y disposición</h2>
+      <label>Título</label><input type="text" id="title" value="Nombre de la lista">
+      <div class="row2">
+        <div><label>Ejército</label><input type="text" id="army"></div>
+        <div><label>Destacamentos (separa con +)</label><input type="text" id="dets"></div>
+      </div>
+      <label>Disposición (define el color de la tarjeta)</label>
+      <div class="chips" id="chips"></div>
+      <div class="row2">
+        <div><label>Total de puntos</label><input type="number" id="total" value="0"></div>
+        <div style="align-self:end"><button id="sum" style="width:100%">Recalcular suma</button></div>
+      </div>
+      <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="dup" checked> Agrupar unidades iguales («2 × …»)</label>
+    </div>
+
+    <div class="card">
+      <h2>4 · Unidades</h2>
+      <p class="note" style="margin-top:0">«Unir con la siguiente» junta dos filas en una (personaje + escuadra) sumando puntos.</p>
+      <div id="rows"></div>
+    </div>
+  </section>
+</div>
+
+<script>
+const W=1600,H=900;
+const FF="Montserrat,'Segoe UI',Arial,sans-serif";
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+const DISP={
+  'Take and Hold':'#3fbf6a','Purge the Foe':'#e0463f','Priority Assets':'#f2c230',
+  'Disruption':'#3b8be0','Reconnaissance':'#22c7c0'
+};
+const NEUTRAL='#2fb8c9';
+let disp='Purge the Foe', rows=[], S={img:null,logo:null}, dl=null;
+
+/* ---------- parser ---------- */
+const UM=/^(.+?)\s*\((\d+)\s*(?:points?|pts)\)\s*$/i;
+const SIZE=/^(strike force|incursion|onslaught|combat patrol|battle size)/i;
+function parseList(text){
+  const lines=text.replace(/\r/g,'').split('\n');
+  let i=0; while(i<lines.length&&!lines[i].trim())i++;
+  const first=(lines[i]||'').trim(); i++;
+  const tm=first.match(UM);
+  const title=tm?tm[1].trim():first, total=tm?+tm[2]:0;
+  const head=[],units=[]; let cat='',cur=null,group=0;
+  for(;i<lines.length;i++){
+    const raw=lines[i],t=raw.trim(); if(!t)continue;
+    const bullet=/^\s*[•◦▪▫·*\-]/.test(raw);
+    if(cur&&t.includes('~')){
+      const wm=t.replace(/^[•◦▪▫·*\-]\s*/,'').match(/(?:(\d+)x\s*)?~\s*(?:(\d+)x\s*)?(.+?)\s*$/i);
+      if(wm&&wm[3]){
+        cur.weapons.push({n:+(wm[1]||wm[2]||1),name:wm[3]});
+        const ind=raw.match(/^\s*/)[0].length;
+        if(bullet&&cur.last&&cur.base!==null&&(ind>cur.base||/^\s*[◦▪▫]/.test(raw)))cur.last.kids=true;
+        continue;
+      }
+    }
+    if(!bullet){
+      const ah=t.match(/^attached units?\s*(\d*)$/i);
+      if(ah){cat='ATTACHED';cur=null;if(ah[1])group=+ah[1];continue}
+      const um=t.match(UM);
+      if(um&&(cat||(head.length>=2&&!SIZE.test(t)))){
+        if(!cat)cat='UNITS';
+        cur={name:um[1].trim(),pts:+um[2],cat,group:cat==='ATTACHED'?group:0,role:'',enh:'',warlord:false,att:'',models:[],weapons:[],base:null,last:null};
+        units.push(cur);continue;
+      }
+      if(/^[^a-z(]{3,}$/.test(t)&&/[A-ZÁÉÍÓÚ]/.test(t)){cat=t;cur=null;continue}
+      if(!cat)head.push(t);
+      continue;
+    }
+    if(!cur)continue;
+    const b=t.replace(/^[•◦▪▫·*\-]\s*/,'');
+    let m;
+    if(m=b.match(/^attached as\s*:\s*(.+)$/i)){cur.role=/leader/i.test(m[1])?'leader':'body';continue}
+    const indent=raw.match(/^\s*/)[0].length, deep=/^\s*[◦▪▫]/.test(raw);
+    if(cur.base===null)cur.base=indent;
+    if(deep||indent>cur.base){ if(cur.last)cur.last.kids=true; continue; }
+    if(/^warlord$/i.test(b)){cur.warlord=true;cur.last=null}
+    else if(m=b.match(/^(?:\d+x\s+)?enhancements?\s*:?\s*(.+)$/i)){cur.enh=m[1].replace(/\s*\(.*?\)\s*$/,'').trim();cur.last=null}
+    else if(m=b.match(/^(?:attached to|leading|leader of|leads)\s*:?\s*(.+)$/i)){cur.att=m[1].trim();cur.last=null}
+    else if(m=b.match(/^(\d+)x\s+/i)){cur.last={n:+m[1],kids:false};cur.models.push(cur.last)}
+    else cur.last=null;
+  }
+  /* cabecera: ejército, destacamentos, disposición */
+  let dd='';
+  const hl=[];
+  head.forEach(h0=>{
+    const h=h0.replace(/^detachment\s*:\s*/i,'');
+    const k=Object.keys(DISP).find(k=>k.toLowerCase()===h.toLowerCase());
+    if(k){dd=k;return}
+    if(SIZE.test(h)||/\d+\s*(points?|pts)\)?\s*$/i.test(h)&&!/detachment points/i.test(h))return;
+    hl.push(h.replace(/\s*\(\s*\d+\s*detachment points?\s*\)\s*/i,'').trim());
+  });
+  const army=hl[0]||'';
+  const dets=hl.slice(1).flatMap(s=>s.split(/\s+and\s+/i)).map(s=>s.trim()).filter(Boolean).join(' + ');
+  if(!dd)dd=Object.keys(DISP).find(k=>new RegExp('(^|\\n)\\s*'+k+'\\s*(\\n|$)','i').test(text))||'';
+  const cnt=u=>u.models.filter(m=>m.kids).reduce((a,m)=>a+m.n,0);
+  const lab=u=>{const c=cnt(u);return (c>1&&u.role!=='leader'&&!/CHARACTER/i.test(u.cat)?c+' ':'')+u.name};
+  const sub=u=>[u.warlord?'Warlord':'',u.enh,...u.weapons.map(w=>(w.n>1?w.n+'× ':'')+w.name)].filter(Boolean).join(' · ');
+  const used=new Set(), out=[];
+  /* grupos «Attached Unit N» */
+  const gs=[...new Set(units.filter(u=>u.group).map(u=>u.group))];
+  gs.forEach(gn=>{
+    const mem=units.map((u,ix)=>[u,ix]).filter(([u])=>u.group===gn);
+    const lead=mem.filter(([u])=>u.role==='leader'),body=mem.filter(([u])=>u.role!=='leader');
+    mem.forEach(([,ix])=>used.add(ix));
+    const names=[...lead.map(([u])=>lab(u)),...body.map(([u])=>lab(u))].join(' + ');
+    out.push({name:names,sub:mem.map(([u])=>sub(u)).filter(Boolean).join(' · '),pts:mem.reduce((a,[u])=>a+u.pts,0)});
+  });
+  /* «Attached to:» (otros formatos) */
+  units.forEach((u,ix)=>{
+    if(!u.att||used.has(ix))return;
+    const a=u.att.toLowerCase();
+    const j=units.findIndex((v,k)=>k!==ix&&!used.has(k)&&(v.name.toLowerCase().includes(a)||a.includes(v.name.toLowerCase())));
+    if(j<0)return;
+    used.add(ix);used.add(j);
+    out.push({name:u.name+' + '+lab(units[j]),sub:[sub(u),sub(units[j])].filter(Boolean).join(' · '),pts:u.pts+units[j].pts});
+  });
+  units.forEach((u,ix)=>{if(!used.has(ix))out.push({name:lab(u),sub:sub(u),pts:u.pts})});
+  const sum=units.reduce((a,u)=>a+u.pts,0);
+  return {title,army,dets,rows:out,total:total||sum,disp:dd||undefined,warlord:(units.find(u=>u.warlord)||{}).name||''};
+}
+
+/* ---------- datos derivados ---------- */
+function displayRows(){
+  const src=rows.filter(r=>!r.hide),out=[];
+  for(let i=0;i<src.length;i++){
+    let r={name:src[i].name,sub:src[i].sub,pts:+src[i].pts||0,merge:src[i].merge};
+    while(r.merge&&i+1<src.length){
+      const n=src[++i];
+      r={name:r.name+' + '+n.name,sub:[r.sub,n.sub].filter(Boolean).join(' · '),pts:r.pts+(+n.pts||0),merge:n.merge};
+    }
+    out.push(r);
+  }
+  if(!$('dup').checked)return out;
+  const map=new Map(),res=[];
+  out.forEach(r=>{
+    const k=r.name+'|'+r.sub+'|'+r.pts;
+    if(map.has(k)){const g=map.get(k);g.q++;g.pts+=r.pts}
+    else{const g={base:r.name,sub:r.sub,pts:r.pts,q:1};map.set(k,g);res.push(g)}
+  });
+  return res.map(g=>({name:g.q>1?g.q+' × '+g.base:g.base,sub:g.sub,pts:g.pts}));
+}
+
+/* ---------- dibujo ---------- */
+const rgba=(h,a)=>{const n=parseInt(h.slice(1),16);return `rgba(${n>>16},${n>>8&255},${n&255},${a})`};
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function fit(txt,weight,style,max,min,maxW){let s=max;for(;s>min;s--){ctx.font=`${style} ${weight} ${s}px ${FF}`;if(ctx.measureText(txt).width<=maxW)break}ctx.font=`${style} ${weight} ${s}px ${FF}`;return s}
+function ell(txt,maxW){if(ctx.measureText(txt).width<=maxW)return txt;while(txt.length>1&&ctx.measureText(txt+'…').width>maxW)txt=txt.slice(0,-1);return txt+'…'}
+
+function drawLogo(){
+  ctx.save();
+  ctx.beginPath();ctx.moveTo(0,64);ctx.lineTo(96,28);ctx.lineTo(340,28);ctx.lineTo(318,262);ctx.lineTo(0,262);ctx.closePath();
+  let g=ctx.createLinearGradient(0,28,340,262);g.addColorStop(0,'#f4f0e6');g.addColorStop(1,'#d8d1bf');
+  ctx.fillStyle=g;ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=18;ctx.fill();
+  ctx.shadowBlur=0;ctx.strokeStyle='#c9a24a';ctx.lineWidth=3;ctx.stroke();
+  ctx.clip();
+  if(S.logo){
+    const iw=S.logo.width,ih=S.logo.height,s=Math.min(270/iw,200/ih);
+    ctx.drawImage(S.logo,160-iw*s/2,150-ih*s/2,iw*s,ih*s);
+  }else{
+    const cx=165,cy=112,a=72;
+    ctx.beginPath();
+    for(let t=0;t<=Math.PI*2+.01;t+=.05){const d=1+Math.sin(t)**2;const x=cx+a*Math.cos(t)/d*1.25,y=cy+a*Math.sin(t)*Math.cos(t)/d*1.25;t?ctx.lineTo(x,y):ctx.moveTo(x,y)}
+    ctx.strokeStyle='#1d2b52';ctx.lineWidth=13;ctx.lineJoin='round';ctx.stroke();
+    ctx.fillStyle='#c9a24a';ctx.beginPath();ctx.arc(cx,cy,6,0,7);ctx.fill();
+    ctx.fillStyle='#1d2b52';ctx.textAlign='center';
+    ctx.font=`800 31px ${FF}`;ctx.fillText('EL CIRCUITO',cx,196);ctx.fillText('INFINITO',cx,229);
+    ctx.font=`700 17px ${FF}`;ctx.fillStyle='#b88a2e';try{ctx.letterSpacing='5px'}catch(e){}ctx.fillText('PATREON',cx+2,254);
+    try{ctx.letterSpacing='0px'}catch(e){}
+  }
+  ctx.restore();
+}
+
+function draw(){
+  const col=DISP[disp]||NEUTRAL, d={
+    title:$('title').value||'',army:$('army').value.trim(),dets:$('dets').value.trim(),total:$('total').value||0
+  };
+  ctx.clearRect(0,0,W,H);ctx.textAlign='left';ctx.textBaseline='alphabetic';
+  let g=ctx.createLinearGradient(0,0,W,H);g.addColorStop(0,'#0e3040');g.addColorStop(.6,'#0a1b2a');g.addColorStop(1,'#050d18');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  if(S.img){
+    const z=$('zoom').value/100,ox=$('ox').value/100,oy=$('oy').value/100;
+    const s=Math.max(W/S.img.width,H/S.img.height)*z,dw=S.img.width*s,dh=S.img.height*s;
+    ctx.drawImage(S.img,(W-dw)*ox,(H-dh)*oy,dw,dh);
+  }
+  g=ctx.createLinearGradient(0,0,W,0);
+  g.addColorStop(0,'rgba(4,12,22,.05)');g.addColorStop(.45,'rgba(4,12,22,.25)');g.addColorStop(.62,'rgba(4,12,22,.82)');g.addColorStop(1,'rgba(4,12,22,.95)');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  g=ctx.createLinearGradient(0,H*.6,0,H);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,rgba(col,.18));
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  if($('showlogo').checked)drawLogo();
+
+  /* panel */
+  const PX=825,PY=25,PW=753,PH=850;
+  ctx.save();rr(PX,PY,PW,PH,28);ctx.fillStyle='rgba(7,24,38,.9)';ctx.shadowColor=rgba(col,.55);ctx.shadowBlur=30;ctx.fill();ctx.restore();
+  rr(PX,PY,PW,PH,28);g=ctx.createLinearGradient(PX,PY,PX+PW,PY+PH);g.addColorStop(0,'#d9b45a');g.addColorStop(.5,rgba(col,.9));g.addColorStop(1,'#d9b45a');
+  ctx.strokeStyle=g;ctx.lineWidth=3;ctx.stroke();
+
+  /* cabecera */
+  ctx.fillStyle=col;rr(862,52,8,100,4);ctx.fill();
+  ctx.fillStyle='#fff';ctx.textAlign='left';
+  fit(d.title.toUpperCase(),800,'normal',66,28,575);ctx.fillText(d.title.toUpperCase(),895,112);
+  let y=112;
+  if(d.army){y+=40;fit(d.army,700,'normal',27,16,600);ctx.fillStyle='#e3b858';ctx.fillText(d.army,895,y)}
+  y+=40;
+  const dtxt=d.dets,dsp=disp&&DISP[disp]?disp:'';
+  const sep=dtxt&&dsp?'  ·  ':'';
+  const fs=(()=>{let s=27;for(;s>14;s--){ctx.font=`600 ${s}px ${FF}`;const w1=ctx.measureText(dtxt+sep).width;ctx.font=`italic 600 ${s}px ${FF}`;if(w1+ctx.measureText(dsp).width<=650)break}return s})();
+  ctx.font=`600 ${fs}px ${FF}`;ctx.fillStyle='#8fe3ee';ctx.fillText(dtxt+sep,895,y);
+  const w1=ctx.measureText(dtxt+sep).width;
+  ctx.font=`italic 700 ${fs}px ${FF}`;ctx.fillStyle=col;ctx.fillText(dsp,895+w1,y);
+  /* estrella */
+  const cx=1520,cy=92,r=36;ctx.beginPath();ctx.moveTo(cx,cy-r);ctx.quadraticCurveTo(cx,cy,cx+r*.65,cy);ctx.quadraticCurveTo(cx,cy,cx,cy+r);ctx.quadraticCurveTo(cx,cy,cx-r*.65,cy);ctx.quadraticCurveTo(cx,cy,cx,cy-r);
+  ctx.strokeStyle=col;ctx.lineWidth=3.5;ctx.stroke();
+
+  /* filas */
+  const list=displayRows(),top=y+26,bottom=758,avail=bottom-top;
+  const wts=list.map(r=>r.sub?1.5:1),sw=wts.reduce((a,b)=>a+b,0)||1;
+  const unit=Math.min(avail/sw,80);
+  let yy=top;
+  list.forEach((r,i)=>{
+    const h=unit*wts[i],nf=Math.min(35,unit*.6);
+    rr(848,yy,707,h-4,9);ctx.fillStyle=i%2?'rgba(255,255,255,.045)':'rgba(30,80,100,.38)';ctx.fill();
+    if(i===0){ctx.strokeStyle=rgba(col,.55);ctx.lineWidth=2;ctx.stroke()}
+    ctx.textAlign='left';ctx.fillStyle='#f4f7fa';
+    const base=r.sub?yy+h*.47:yy+(h-4)/2+nf*.36;
+    fit(r.name,600,'normal',nf,12,600);ctx.fillText(ell(r.name,600),872,base);
+    if(r.sub){const sf=Math.max(12,nf*.68);fit(r.sub,500,'italic',sf,11,600);ctx.fillStyle='#e3b858';ctx.fillText(ell(r.sub,600),872,yy+h*.8)}
+    ctx.font=`700 ${nf}px ${FF}`;ctx.fillStyle='#fff';ctx.textAlign='right';ctx.fillText(String(r.pts),1535,base);
+    yy+=h;
+  });
+
+  /* total */
+  ctx.save();rr(848,772,707,82,16);ctx.fillStyle='rgba(5,18,30,.95)';ctx.shadowColor=rgba(col,.6);ctx.shadowBlur=18;ctx.fill();ctx.restore();
+  rr(848,772,707,82,16);ctx.strokeStyle=col;ctx.lineWidth=3;ctx.stroke();
+  ctx.textAlign='left';ctx.font=`800 40px ${FF}`;ctx.fillStyle='#e3b858';ctx.fillText('TOTAL',885,827);
+  ctx.textAlign='right';ctx.font=`800 56px ${FF}`;ctx.fillStyle='#fff';
+  const tt=String(d.total).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+  ctx.fillText(tt+' pts',1525,829);
+}
+let pend=0;const redraw=()=>{if(pend)return;pend=requestAnimationFrame(()=>{pend=0;draw()})};
+
+/* ---------- interfaz ---------- */
+function mkInp(type,val,cb,ph){const e=document.createElement('input');e.type=type;e.value=val;if(ph)e.placeholder=ph;e.addEventListener('input',()=>cb(e.value));return e}
+function renderEditor(){
+  const box=$('rows');box.textContent='';
+  if(!rows.length){const p=document.createElement('p');p.className='note';p.textContent='Aún no hay unidades. Pega una lista y pulsa «Generar».';box.appendChild(p)}
+  rows.forEach((r,i)=>{
+    const el=document.createElement('div');el.className='rw';
+    const g=document.createElement('div');g.className='g';
+    g.append(mkInp('text',r.name,v=>{r.name=v;redraw()},'Nombre'),mkInp('number',r.pts,v=>{r.pts=+v||0;redraw()},'Pts'));
+    const s=mkInp('text',r.sub,v=>{r.sub=v;redraw()},'Subtítulo en dorado (mejora, nota…)');
+    const t=document.createElement('div');t.className='t';
+    const cb=(txt,key)=>{const l=document.createElement('label');const c=document.createElement('input');c.type='checkbox';c.checked=!!r[key];c.addEventListener('change',()=>{r[key]=c.checked;redraw()});l.append(c,txt);return l};
+    const mv=(txt,dlt)=>{const b=document.createElement('button');b.textContent=txt;b.disabled=i+dlt<0||i+dlt>=rows.length;b.addEventListener('click',()=>{[rows[i],rows[i+dlt]]=[rows[i+dlt],rows[i]];renderEditor();redraw()});return b};
+    t.append(cb(' Unir con la siguiente','merge'),cb(' Ocultar','hide'),mv('↑',-1),mv('↓',1));
+    el.append(g,s,t);box.appendChild(el);
+  });
+}
+function renderChips(){
+  const c=$('chips');c.textContent='';
+  [...Object.keys(DISP),'Ninguna'].forEach(k=>{
+    const b=document.createElement('button');b.className='chip'+((DISP[disp]?disp:'Ninguna')===k?' on':'');
+    const i=document.createElement('i');i.style.background=DISP[k]||NEUTRAL;b.append(i,k);
+    b.addEventListener('click',()=>{disp=DISP[k]?k:'';renderChips();redraw();buildPrompt()});c.appendChild(b);
+  });
+}
+function sumRows(){$('total').value=displayRows().reduce((a,r)=>a+r.pts,0);redraw()}
+function generate(){
+  const p=parseList($('list').value);
+  $('title').value=p.title||'Mi lista';$('army').value=p.army;$('dets').value=p.dets;$('total').value=p.total;
+  if(p.disp){disp=p.disp;renderChips()}
+  rows=p.rows.map(r=>({name:r.name,sub:r.sub,pts:r.pts,merge:false,hide:false}));
+  $('subject').value=p.warlord||(p.rows[0]?p.rows[0].name.split(' + ')[0]:'');
+  renderEditor();draw();buildPrompt();
+}
+const DEMO=`viernes  (1990 points)
+
+Drukhari
+Kabalite Agonysts and Skysplinter Assault (3 Detachment Points)
+Reconnaissance
+Strike Force (2000 points)
+
+Attached Units
+Attached Unit 1
+
+Lady Malys (100 points)
+• Attached as: Leader (Character)
+  • Warlord
+  • 1x Lady’s Blade
+    1x Razor fan
+
+Incubi (90 points)
+• Attached as: Bodyguard
+  • 1x Klaivex
+    • 1x Klaive
+  • 4x Incubi
+    • 4x Klaive
+
+Attached Unit 2
+
+Archon (100 points)
+• Attached as: Leader (Character)
+  • 1x Huskblade
+    1x Shadowfield
+    1x Splinter pistol
+  • Enhancement: Nightmare Shroud
+
+Incubi (190 points)
+• Attached as: Bodyguard
+  • 1x Klaivex
+    • 1x Klaive
+  • 9x Incubi
+    • 9x Klaive
+
+Attached Unit 3
+
+Drazhar (80 points)
+• Attached as: Leader (Character)
+  • 1x Executioner’s demiklaives
+
+Incubi (90 points)
+• Attached as: Bodyguard
+  • 1x Klaivex
+    • 1x Klaive
+  • 4x Incubi
+    • 4x Klaive
+
+Attached Unit 4
+
+Lelith Hesperax (80 points)
+• Attached as: Leader (Character)
+  • 1x Lelith’s blades
+
+Wyches (90 points)
+• Attached as: Bodyguard (Battleline)
+  • 1x Hekatrix
+    • 1x Hekatarii blade
+      1x Splinter pistol
+  • 9x Wych
+    • 9x Hekatarii blade
+      9x Splinter pistol
+
+
+DEDICATED TRANSPORTS
+
+Raider (75 points)
+  • 1x Bladevanes and chainsnares
+    1x ~Dark lance
+
+Raider (75 points)
+  • 1x Bladevanes and chainsnares
+    1x ~Dark lance
+
+Venom (65 points)
+  • 1x Bladevanes
+    1x Splinter cannon
+    1x Twin splinter rifle
+
+Venom (65 points)
+  • 1x Bladevanes
+    1x Splinter cannon
+    1x Twin splinter rifle
+
+
+OTHER DATASHEETS
+
+Hand of the Archon (110 points)
+  • 1x Kabalite Archsybarite
+    • 1x Close combat weapon
+      1x Splinter rifle
+  • 9x Kabalite Agents
+    • 9x Close combat weapon
+      9x Splinter rifle
+
+Mandrakes (75 points)
+  • 1x Nightfiend
+    • 1x Baleblast
+      1x Glimmersteel blade
+  • 4x Mandrake
+    • 4x Baleblast
+      4x Glimmersteel blade
+
+Mandrakes (150 points)
+  • 1x Nightfiend
+    • 1x Baleblast
+      1x Glimmersteel blade
+  • 9x Mandrake
+    • 9x Baleblast
+      9x Glimmersteel blade
+
+Ravager (110 points)
+  • 1x Bladevanes
+    3x ~Disintegrator cannon
+
+Ravager (110 points)
+  • 1x Bladevanes
+    3x ~Disintegrator cannon
+
+Reavers (75 points)
+  • 1x Arena Champion
+    • 1x Bladevanes
+      1x Splinter pistol
+      1x Splinter rifle
+  • 2x Reaver
+    • 2x Bladevanes
+      2x Splinter pistol
+      2x Splinter rifle
+
+Scourges with Heavy Weapons (130 points)
+  • 1x Solarite
+    • 1x Close combat weapon
+      1x Shardcarbine
+  • 4x Scourge
+    • 4x Close combat weapon
+      4x Dark lance
+
+Scourges with Heavy Weapons (130 points)
+  • 1x Solarite
+    • 1x Close combat weapon
+      1x Shardcarbine
+  • 4x Scourge
+    • 4x Close combat weapon
+      4x Dark lance
+
+Exported with App Version: v2.9.0 (154), Data Version: v1008
+`;
+function loadImg(file,cb){if(!file)return;const u=URL.createObjectURL(file),im=new Image();im.onload=()=>cb(im);im.src=u}
+$('go').onclick=generate;
+$('demo').onclick=()=>{$('list').value=DEMO;generate()};
+$('sum').onclick=sumRows;
+['title','army','dets','total','zoom','ox','oy','showlogo','dup'].forEach(id=>$(id).addEventListener('input',()=>{if(id==='zoom')$('zv').textContent=$('zoom').value+'%';redraw()}));
+$('img').addEventListener('change',e=>loadImg(e.target.files[0],im=>{S.img=im;draw()}));
+$('logo').addEventListener('change',e=>loadImg(e.target.files[0],im=>{S.logo=im;draw()}));
+$('zv').textContent='100%';
+$('dl').onclick=()=>{
+  cv.toBlob(async b=>{
+    const name=(($('title').value||'lista').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'lista')+'.png';
+    if(dl){
+      try{await dl.save({filename:name,data:b});return}
+      catch(e){if(e&&e.code==='declined')return}
+    }
+    $('oimg').src=URL.createObjectURL(b);$('ov').hidden=false;
+  },'image/png');
+};
+$('ocl').onclick=()=>{$('ov').hidden=true};
+(async()=>{
+  try{if(window.claude&&claude.use){dl=await claude.use('downloads')}}catch(e){dl=null}
+  $('dlnote').textContent=dl?'Imagen 1600×900.':'Si la descarga directa no está disponible, se abre la imagen para guardarla.';
+})();
+const LOOK={
+ drukhari:'cruel elegant dark-eldar warriors in spiked black, bone and purple armor with razor blades and sadistic glamour',
+ aeldari:'graceful elven warriors in sleek curved wraithbone armor with crested helms and glowing runes',
+ ynnari:'graceful elven warriors in red and bone wraithbone armor, with spirit stones and a death-and-rebirth motif',
+ 'space marines':'towering armored super-soldiers in massive power armor with bolters and heraldic banners',
+ necrons:'ancient skeletal metal warriors with glowing green energy, tomb-world architecture',
+ orks:'hulking brutish green orks with scrap-metal armor and crude huge weapons',
+ tyranids:'monstrous chitinous alien bio-horrors with claws and glowing eyes',
+ "t'au":'sleek white and ochre battlesuits with sci-fi pulse weaponry and a clean futuristic look',
+ chaos:'corrupted spiked dark-armored warriors marked by chaos, with twisted horns and dark banners',
+ 'astra militarum':'grim imperial soldiers in heavy coats and flak armor with tanks and banners',
+ custodes:'golden armored towering honor guard with ornate spears and plumed helms',
+ votann:'stocky armored dwarf-like space miners with glowing industrial weapons',
+ sororitas:'armored battle-nuns in ornate power armor with flames, banners and gothic cathedrals',
+ knights:'colossal ornate knight war-machine towering over a battlefield with heraldic banners'
+};
+const DISPW={'Take and Hold':'emerald green','Purge the Foe':'crimson red','Priority Assets':'amber gold','Disruption':'cobalt blue','Reconnaissance':'teal turquoise'};
+function buildPrompt(){
+  const army=$('army').value.trim()||'Warhammer 40,000 army',subj=$('subject').value.trim();
+  const key=Object.keys(LOOK).find(k=>army.toLowerCase().includes(k));
+  const cw=DISPW[disp]||'teal';
+  let p=`Epic dark-fantasy digital painting, Warhammer 40,000 concept art, rich painterly oil texture with visible brushwork, dramatic cinematic lighting. Subject: ${subj||'a heroic commander of the '+army}, ${army} faction${key?': '+LOOK[key]:''}. Full-body heroic pose, standing on the left side of the frame, three-quarter view, holding an ornate weapon, with a tattered banner or cape flowing behind. Background: a misty ruined alien landscape with distant towering spires and drifting smoke. Color palette: deep midnight blues and dark teal shadows with ${cw} and gold accent lighting. Composition: wide 16:9 landscape; the subject occupies the left half of the image; the right 45% of the frame stays darker, soft and low-detail so a text panel can be placed over it. No text, no letters, no logos, no watermark, no border.`;
+  if($('gen').value==='mj')p+=' --ar 16:9';
+  $('prompt').value=p;
+}
+['subject','gen','army'].forEach(id=>$(id).addEventListener('input',buildPrompt));
+$('cp').onclick=async()=>{
+  const ta=$('prompt');
+  try{await navigator.clipboard.writeText(ta.value);$('cpn').textContent='Copiado.'}
+  catch(e){ta.focus();ta.select();$('cpn').textContent='Selecciona el texto y cópialo manualmente.'}
+};
+renderChips();renderEditor();draw();buildPrompt();
+if(document.fonts&&document.fonts.load){
+  Promise.all(['800 40px Montserrat','700 20px Montserrat','600 20px Montserrat','italic 600 20px Montserrat','italic 700 20px Montserrat','italic 500 20px Montserrat'].map(f=>document.fonts.load(f))).then(draw).catch(()=>{});
+}
+</script>
+</body>
+</html>
